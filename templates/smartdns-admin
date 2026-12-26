@@ -5542,7 +5542,8 @@ SITE_TAGS = (
                                "dd-plan-size، dd-plan-days، dd-plan-price، dd-plan-buy"),
                      ("plans_count", "تعداد پلن‌ها"), ("min_price", "ارزان‌ترین قیمت (تومان)"),
                      ("trial", "متن تست رایگان، اگر هست"))),
-    ("صفحهٔ ساب", (("setup", "جعبهٔ آمادهٔ DNS امن و پروفایل iOS، همان پنل"),
+    ("صفحهٔ ساب", (("setup", "جعبهٔ آمادهٔ DNS اصلی، DNS امن و پروفایل iOS، همان پنل"),
+                   ("dns", "آدرس DNS اصلی؛ اگر چند سرور باشد، همه"),
                    ("doh_url", "آدرس DoH شخصی مشتری"), ("dot_host", "نام DoT"),
                    ("profile_url", "دانلود پروفایل iOS/macOS"),
                    ("status", "وضعیت"),
@@ -5593,6 +5594,9 @@ SITE_SAMPLE_SUB = """<div class="wrap">
     <div class="bar"><i style="width:{{percent}}%"></i></div>
   </div>
   <div class="card">
+    <h3>آدرس DNS شما</h3><code>{{dns}}</code>
+  </div>
+  <div class="card">
     <h3>آدرس DNS امن شما</h3><code>{{doh_url}}</code>
     <p><a class="btn" href="{{profile_url}}">نصب پروفایل روی آیفون</a></p>
   </div>
@@ -5603,7 +5607,7 @@ SITE_SAMPLE_VALUES = {
     "account_url": "#", "year": "2026", "plans_count": "3", "min_price": "120,000",
     "trial": "تست رایگان: ۱ گیگابایت، ۱ روز",
     "doh_url": "https://dns.example.com/dns-query/AbCdEf123456", "dot_host": "dns.example.com",
-    "profile_url": "#", "status": "فعال",
+    "profile_url": "#", "status": "فعال", "dns": "203.0.113.5",
     "used": "۱۲٫۴ گیگابایت", "quota": "۵۰ گیگابایت", "remaining": "۳۷٫۶ گیگابایت",
     "expires": "1405/10/20", "days_left": "21", "percent": "25",
     "setup": "<p>(جعبهٔ DNS امن پنل اینجا می‌آید)</p>", "panel_css": "",

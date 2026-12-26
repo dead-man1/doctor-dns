@@ -117,7 +117,8 @@ info = panel.sub_info(store, "TokenToken123")
 check("the allowance and its end are given", info.get("ok") and info.get("quota_bytes") == 10, info)
 check("never the username or the name", "username" not in info and "first_name" not in info, info)
 check("the relay does not ask for them either",
-      "username" not in sync.SUB_USER_TAGS and "name" not in sync.SUB_USER_TAGS)
+      not {"username", "name"} & set(sync.site_sub_values({}, "x" * 22, {
+          "ok": True, "username": "ali", "name": "ali", "status": "active"})))
 vals = sync.site_sub_values({"doh_token": "TokenToken123"}, "TokenToken123",
                             {"ok": True, "username": "ovuser", "first_name": "کاربر",
                              "status": "active", "used_bytes": 5, "quota_bytes": 10})

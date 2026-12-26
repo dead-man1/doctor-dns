@@ -83,7 +83,12 @@ store.run("UPDATE users SET doh_token = NULL")
 uid = store.create_user(5, "ali", "علی")["id"]
 store.run("UPDATE users SET doh_token = 'TokTokTok123', used_bytes = 5000000000,"
           " quota_bytes = 50000000000, status = 'active' WHERE id = ?", (uid,))
-got = panel.sub_info(store, "TokTokTok123")
+store.set_setting("relay_dns:198.51.100.7", "198.51.100.8")
+store.set_setting("server_note:198.51.100.9", "برای بازی")
+got = panel.sub_info(store, "TokTokTok123", ["198.51.100.7", "198.51.100.9"])
+check("the sub page is told the DNS addresses this customer is given",
+      got["dns"] == ["198.51.100.8", "198.51.100.9"]
+      and got["servers"][1] == {"ip": "198.51.100.9", "note": "برای بازی"}, got)
 check("the sub page's customer, by the link's own token",
       got["ok"] and "first_name" not in got and "username" not in got
       and got["quota_bytes"] == 50000000000
@@ -123,7 +128,9 @@ check("  the stylesheet cannot close its own tag",
       "</style><script>" not in sync.site_page("landing", sync.site_landing_values()))
 sync.doh_public_name = lambda: "dns.example.com"
 vals = sync.site_sub_values({"doh_token": "TokTokTok123"}, "TokTokTok123",
-                            dict(panel.sub_info(store, "TokTokTok123")))
+                            dict(panel.sub_info(store, "TokTokTok123", ["198.51.100.7", "x"])))
+check("a page of the admin's own has the main DNS, as a tag and in the ready box",
+      vals["dns"] == "198.51.100.8" and "198.51.100.8" in vals["setup"])
 check("the sub page: its address, its profile, and its customer's figures",
       vals["doh_url"] == "https://dns.example.com/dns-query/TokTokTok123"
       and vals["profile_url"].endswith(".mobileconfig") and "name" not in vals

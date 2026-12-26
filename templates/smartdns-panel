@@ -7352,21 +7352,25 @@ def site_version(store):
                           .encode("utf-8")).hexdigest()[:16]
 
 
-def sub_info(store, token):
+def sub_info(store, token, relays=()):
     """What the subscription page may show of its customer: found by the
     token the link itself carries, which is all that opened the page.
 
-    The allowance and its end, and nothing that says who they are. A DoH
+    The DNS addresses they are given, the allowance and its end, and nothing
+    that says who they are. A DoH
     address is set in a phone's settings, handed to a family member, pasted
     into chats - whoever holds it used to be shown the account's username and
     name as well."""
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", token):
         return {"ok": False}
-    u = store.one("SELECT status, used_bytes, quota_bytes, expires_at"
-                  " FROM users WHERE doh_token = ?", (token,))
+    u = store.one("SELECT * FROM users WHERE doh_token = ?", (token,))
     if not u:
         return {"ok": False}
-    return dict(dict(u), ok=True)
+    shown = shown_relays(store, u, relays)
+    return dict({k: u[k] for k in ("status", "used_bytes", "quota_bytes", "expires_at")},
+                ok=True, dns=relay_dns(store, shown),
+                servers=[{"ip": relay_dns(store, [ip])[0], "note": server_note(store, u, ip)}
+                         for ip in shown])
 
 
 def keep_tunnel_health(store, relay, health):
@@ -8216,7 +8220,7 @@ class API(http.server.BaseHTTPRequestHandler):
         if self.path == "/site-bundle":
             return self.reply(200, site_bundle(self.store) or {})
         if self.path == "/sub-info":
-            return self.reply(200, sub_info(self.store, body.get("token")))
+            return self.reply(200, sub_info(self.store, body.get("token"), self.relays))
         if self.path == "/user-claim":
             return self.reply(200, self.do_user_claim(body))
         if self.path == "/user-ip-remove":

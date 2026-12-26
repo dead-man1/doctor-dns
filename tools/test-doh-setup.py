@@ -86,6 +86,34 @@ def open_page(path):
 
 
 print("the setup page")
+asked = []
+
+
+def panel_says(path, body):
+    asked.append((path, body))
+    return {"ok": True, "dns": ["203.0.113.9"], "servers": [], "status": "active"}
+
+
+sync.post = panel_says
+sync.site = lambda: {}
+body = open_page("/doh-setup/" + TOKEN)[2]
+check("the main DNS is on it, first, as the panel gives this customer",
+      asked == [("/sub-info", {"token": TOKEN})] and "203.0.113.9" in body
+      and body.index("203.0.113.9") < body.index("dns-query"))
+check("and what to do when it does not work: register this connection",
+      "وارد حساب شوید" in body)
+asked.clear()
+open_page("/doh-setup/AAAAAAAAAAAAAAAAAAAAAA")
+check("nothing asked of the panel for an unknown token", not asked)
+
+
+def panel_gone(path, body):
+    raise OSError("no answer")
+
+
+sync.post = panel_gone
+check("the panel not answering: this relay's own address",
+      "198.51.100.7" in open_page("/doh-setup/" + TOKEN)[2])
 code, kind, body = open_page("/doh-setup/" + TOKEN)
 check("a current token opens it, with the section unfolded",
       code == 200 and "<details class='pw doh' open>" in body
@@ -110,6 +138,11 @@ check("only a GET without dns= is a browser",
 check("and it is sent to the setup page on the panel's port, with only its token",
       "return 302 https://__DOH_HOST__:8443/doh-setup$doh_setup_tail;" in logic
       and "doh-setup$uri" not in logic)
+for f in ("relay", "exit"):
+    conf = open(os.path.join(ROOT, "templates/%s-nginx.conf" % f), encoding="utf-8").read()
+    places = conf.split("location /dns-query {")[1:]
+    check("%s: at both doors, the gate's too - an address not registered yet" % f,
+          len(places) == 2 and all(p.index("if ($doh_browser)") < p.index("proxy_pass") for p in places))
 both = logic + open(os.path.join(ROOT, "templates/exit-nginx.conf"), encoding="utf-8").read()
 check("a link to the panel with no port keeps the rest of the link",
       both.count("return 302 https://__DOH_HOST__:8443$request_uri;") >= 3

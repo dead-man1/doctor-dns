@@ -4412,6 +4412,11 @@ exit 0
 #        client_max_body_size 8k;
 #
 #        location /dns-query {
+#            # A browser here too: whoever opens their link before their
+#            # address is registered is who needs the setup page most.
+#            if ($doh_browser) {
+#                return 302 https://__DOH_HOST__:8443/doh-setup$doh_setup_tail;
+#            }
 #            proxy_pass http://127.0.0.1:8055;
 #            proxy_http_version 1.1;
 #            proxy_set_header Connection "";
@@ -5059,6 +5064,11 @@ exit 0
 #        client_max_body_size 8k;
 #
 #        location /dns-query {
+#            # A browser here too: whoever opens their link before their
+#            # address is registered is who needs the setup page most.
+#            if ($doh_browser) {
+#                return 302 https://__DOH_HOST__:8443/doh-setup$doh_setup_tail;
+#            }
 #            proxy_pass http://127.0.0.1:8055;
 #            proxy_http_version 1.1;
 #            proxy_set_header Connection "";
@@ -14557,21 +14567,25 @@ exit 0
 #                          .encode("utf-8")).hexdigest()[:16]
 #
 #
-#def sub_info(store, token):
+#def sub_info(store, token, relays=()):
 #    """What the subscription page may show of its customer: found by the
 #    token the link itself carries, which is all that opened the page.
 #
-#    The allowance and its end, and nothing that says who they are. A DoH
+#    The DNS addresses they are given, the allowance and its end, and nothing
+#    that says who they are. A DoH
 #    address is set in a phone's settings, handed to a family member, pasted
 #    into chats - whoever holds it used to be shown the account's username and
 #    name as well."""
 #    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", token):
 #        return {"ok": False}
-#    u = store.one("SELECT status, used_bytes, quota_bytes, expires_at"
-#                  " FROM users WHERE doh_token = ?", (token,))
+#    u = store.one("SELECT * FROM users WHERE doh_token = ?", (token,))
 #    if not u:
 #        return {"ok": False}
-#    return dict(dict(u), ok=True)
+#    shown = shown_relays(store, u, relays)
+#    return dict({k: u[k] for k in ("status", "used_bytes", "quota_bytes", "expires_at")},
+#                ok=True, dns=relay_dns(store, shown),
+#                servers=[{"ip": relay_dns(store, [ip])[0], "note": server_note(store, u, ip)}
+#                         for ip in shown])
 #
 #
 #def keep_tunnel_health(store, relay, health):
@@ -15421,7 +15435,7 @@ exit 0
 #        if self.path == "/site-bundle":
 #            return self.reply(200, site_bundle(self.store) or {})
 #        if self.path == "/sub-info":
-#            return self.reply(200, sub_info(self.store, body.get("token")))
+#            return self.reply(200, sub_info(self.store, body.get("token"), self.relays))
 #        if self.path == "/user-claim":
 #            return self.reply(200, self.do_user_claim(body))
 #        if self.path == "/user-ip-remove":
@@ -25103,7 +25117,8 @@ exit 0
 #SITE_TAG = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 ## The account's own tags on the subscription page: its allowance and its end.
 ## Never who it is - the page opens for whoever holds the DoH address.
-#SUB_USER_TAGS = ("status", "used", "quota", "remaining", "expires", "days_left", "percent")
+#SUB_NOTE = ("<p class='note'>روی اینترنتی کار می‌کند که آی‌پی‌اش ثبت شده باشد. اگر کار نکرد، "
+#            "<a href='/'>وارد حساب شوید</a> و آی‌پی همین اینترنت را ثبت کنید.</p>")
 #
 #
 #def site():
@@ -25218,7 +25233,9 @@ exit 0
 #    values = dict(site_common(), doh_url=html.escape(doh_url(info)),
 #                  dot_host=html.escape(doh_public_name() or ""),
 #                  profile_url="/doh-setup/%s.mobileconfig" % token,
-#                  setup=doh_box(info, profile="/doh-setup/%s.mobileconfig" % token, setup=True))
+#                  dns=html.escape("، ".join(i for i in (user or {}).get("dns") or [] if is_ipv4(i))
+#                                  or answer_ip()),
+#                  setup=dns_box(user) + SUB_NOTE + doh_box(info, profile="/doh-setup/%s.mobileconfig" % token, setup=True))
 #    if user and user.get("ok"):
 #        used, quota = int(user.get("used_bytes") or 0), int(user.get("quota_bytes") or 0)
 #        exp = user.get("expires_at") or ""
@@ -26017,8 +26034,8 @@ exit 0
 #           if is_ipv4(ip)]
 #    notes = {str(s.get("ip")): str(s.get("note") or "")[:120]
 #             for s in (info or {}).get("servers") or [] if isinstance(s, dict)}
-#    if not ips and (CFG or {}).get("SELF_IP"):
-#        ips = [CFG["SELF_IP"]]
+#    if not ips and answer_ip():
+#        ips = [answer_ip()]
 #    if not ips:
 #        return ""
 #    if len(ips) == 1:
@@ -28147,7 +28164,8 @@ exit 0
 #        """Where nginx sends a browser that opened the DoH address - which
 #        would otherwise only say a query is missing. The token is what signs it in, the way it is
 #        what the DoH address itself runs on: nothing of the account is shown
-#        but the addresses, and a profile to install them."""
+#        but the addresses - plain DNS first, which most devices want - and a
+#        profile to install them."""
 #        last = path.rsplit("/", 1)[1]
 #        profile = last.endswith(".mobileconfig")
 #        token = last[:-len(".mobileconfig")] if profile else last
@@ -28162,17 +28180,17 @@ exit 0
 #                "Content-Type": "application/x-apple-aspen-config",
 #                "Content-Disposition": "attachment; filename=doctor-dns.mobileconfig",
 #                "Cache-Control": "no-store"})
-#        tpl = site().get("site_tpl_sub")
-#        if tpl:
-#            user = None
-#            if any(re.search(r"\{\{\s*%s\s*\}\}" % t, tpl) for t in SUB_USER_TAGS):
-#                try:
-#                    user = post("/sub-info", {"token": token})
-#                except Exception as e:
-#                    log(WARN, "panel: sub-info failed: %s" % e)
+#        # The panel not answering: this relay's own address, no figures.
+#        user = None
+#        try:
+#            user = post("/sub-info", {"token": token})
+#        except Exception as e:
+#            log(WARN, "panel: sub-info failed: %s" % e)
+#        if site().get("site_tpl_sub"):
 #            return self.send_site("sub", site_sub_values(info, token, user))
 #        return self.send_html(
-#            "<h1>🔒 DNS امن</h1><div class='sub'>%s</div>" % html.escape(brand())
+#            "<h1>آدرس‌های DNS شما</h1><div class='sub'>%s</div>" % html.escape(brand())
+#            + dns_box(user) + SUB_NOTE
 #            + doh_box(info, profile="/doh-setup/%s.mobileconfig" % token, setup=True)
 #            + "<p class='alt'><a href='/'>ورود به حساب</a></p>")
 #
@@ -35299,7 +35317,8 @@ exit 0
 #                               "dd-plan-size، dd-plan-days، dd-plan-price، dd-plan-buy"),
 #                     ("plans_count", "تعداد پلن‌ها"), ("min_price", "ارزان‌ترین قیمت (تومان)"),
 #                     ("trial", "متن تست رایگان، اگر هست"))),
-#    ("صفحهٔ ساب", (("setup", "جعبهٔ آمادهٔ DNS امن و پروفایل iOS، همان پنل"),
+#    ("صفحهٔ ساب", (("setup", "جعبهٔ آمادهٔ DNS اصلی، DNS امن و پروفایل iOS، همان پنل"),
+#                   ("dns", "آدرس DNS اصلی؛ اگر چند سرور باشد، همه"),
 #                   ("doh_url", "آدرس DoH شخصی مشتری"), ("dot_host", "نام DoT"),
 #                   ("profile_url", "دانلود پروفایل iOS/macOS"),
 #                   ("status", "وضعیت"),
@@ -35350,6 +35369,9 @@ exit 0
 #    <div class="bar"><i style="width:{{percent}}%"></i></div>
 #  </div>
 #  <div class="card">
+#    <h3>آدرس DNS شما</h3><code>{{dns}}</code>
+#  </div>
+#  <div class="card">
 #    <h3>آدرس DNS امن شما</h3><code>{{doh_url}}</code>
 #    <p><a class="btn" href="{{profile_url}}">نصب پروفایل روی آیفون</a></p>
 #  </div>
@@ -35360,7 +35382,7 @@ exit 0
 #    "account_url": "#", "year": "2026", "plans_count": "3", "min_price": "120,000",
 #    "trial": "تست رایگان: ۱ گیگابایت، ۱ روز",
 #    "doh_url": "https://dns.example.com/dns-query/AbCdEf123456", "dot_host": "dns.example.com",
-#    "profile_url": "#", "status": "فعال",
+#    "profile_url": "#", "status": "فعال", "dns": "203.0.113.5",
 #    "used": "۱۲٫۴ گیگابایت", "quota": "۵۰ گیگابایت", "remaining": "۳۷٫۶ گیگابایت",
 #    "expires": "1405/10/20", "days_left": "21", "percent": "25",
 #    "setup": "<p>(جعبهٔ DNS امن پنل اینجا می‌آید)</p>", "panel_css": "",
@@ -64897,7 +64919,9 @@ exit 0
 #"آدرس": "Address",
 #"آدرس API:": "API address:",
 #"آدرس DNS": "DNS address",
+#"آدرس DNS اصلی؛ اگر چند سرور باشد، همه": "The main DNS address; all of them when there are several servers",
 #"آدرس DNS امن شما": "Your secure DNS address",
+#"آدرس DNS شما": "Your DNS address",
 #"آدرس DoH شخصی": "Personal DoH address",
 #"آدرس DoH شخصی مشتری": "The customer's personal DoH address",
 #"آدرس این پنل": "This panel’s address",
@@ -64922,6 +64946,7 @@ exit 0
 #"آدرس:": "Address:",
 #"آدرسی ندارد": "has no address",
 #"آدرس‌های DNS": "DNS addresses",
+#"آدرس‌های DNS شما": "Your DNS addresses",
 #"آدرس‌های فعلی از کار می‌افتند و باید آدرس تازه را روی دستگاه‌هایتان بگذارید. ادامه می‌دهید؟": "The current addresses stop working and you will need to put the new ones on your devices. Continue?",
 #"آرما": "Arma",
 #"آرنا بریک‌اوت": "Arena Breakout",
@@ -65799,7 +65824,7 @@ exit 0
 #"جستجو: اسم، نام کاربری، شماره، آیدی تلگرام یا آی‌پی": "Search: name, username, phone, Telegram id or IP",
 #"جستجو: کار، آی‌پی، شمارهٔ کاربر": "Search: action, IP, user number",
 #"جستجوی بازی یا دامنه…": "Search a game or domain…",
-#"جعبهٔ آمادهٔ DNS امن و پروفایل iOS، همان پنل": "The panel's ready-made secure DNS and iOS profile box",
+#"جعبهٔ آمادهٔ DNS اصلی، DNS امن و پروفایل iOS، همان پنل": "The panel's own box: the main DNS, secure DNS and the iOS profile",
 #"جهت": "Direction",
 #"جهت تونل را انتخاب کنید": "Choose the tunnel direction",
 #"جواب": "Reply",
@@ -66414,6 +66439,7 @@ exit 0
 #"روی این رله OpenVPN روشن نیست": "OpenVPN is not on for this relay",
 #"روی این رله وایرگارد آماده نیست": "WireGuard is not ready on that relay",
 #"روی این سرور وایرگارد نیست؛ سرور دیگری را انتخاب کنید": "That server has no WireGuard; choose another",
+#"روی اینترنتی کار می‌کند که آی‌پی‌اش ثبت شده باشد. اگر کار نکرد،": "It works on a connection whose IP address is registered. If it does not work,",
 #"روی تک‌سرور ۴۴۳ و ۸۰ مال مشتری‌هاست": "On a single server 443 and 80 belong to the customers",
 #"روی خود سرور اجرا کنید": "Run it on the server itself",
 #"روی رله (گوش بدهد)": "On the relay (listen)",
@@ -67248,10 +67274,12 @@ exit 0
 #"هیچ قالبی": "No template",
 #"هیچ‌کدام": "None",
 #"هیچ‌کدام تلگرام وصل ندارند": "None of them has Telegram linked",
+#"و آی‌پی همین اینترنت را ثبت کنید.": "and register this connection's address.",
 #"و دومی را": "and the second as",
 #"و رله": "and the relay",
 #"و هم": "and",
 #"وار ثاندر": "War Thunder",
+#"وارد حساب شوید": "sign in to your account",
 #"وارد شوید": "sign in",
 #"وارفریم": "Warframe",
 #"وارهمر دارک‌تاید": "Warhammer: Darktide",
@@ -67977,7 +68005,6 @@ exit 0
 #"🔐 تنظیمات L2TP": "🔐 L2TP settings",
 #"🔑 پنل وب": "🔑 Web panel",
 #"🔑 پنل وب: نام کاربری، ورود با یک کلیک و رمز تازه": "🔑 Web panel: username, one-click sign-in and new password",
-#"🔒 DNS امن": "🔒 Secure DNS",
 #"🔒 DNS امن (رمزگذاری‌شده)": "🔒 Secure DNS (encrypted)",
 #"🔒 DNS رمزگذاری‌شده": "🔒 Encrypted DNS",
 #"🔒 تنظیمات OpenVPN": "🔒 OpenVPN settings",
