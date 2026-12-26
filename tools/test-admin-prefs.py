@@ -96,6 +96,12 @@ check("a plan added later goes after the ordered ones", sold()[-1] == "ارزا�
 check("the bot's list is the same", [p["name"] for p in store.plans_for_sale()] == sold())
 page = admin.Admin.plans(Rec())
 check("the plans page has the arrows", "plan-move" in page and "value='up'" in page)
+check("  and says what they are for", "ترتیب نمایش" in page)
+check("the VPN pages tick them in that order",
+      [p["name"] for p in admin.vpn_plans() if not p["is_trial"]] == sold())
+check("a message to everybody lists them in it too",
+      [t[1] for t in admin.broadcast_all_targets(None) if t[0].startswith("plan:")]
+      == ["مشتری‌های پلن «%s»" % n for n in sold()])
 
 print("the users page: table or cards")
 check("automatic by default", admin.users_layout() == "auto")
@@ -109,6 +115,9 @@ SRC = open(os.path.join(ROOT, "templates", "smartdns-admin"), encoding="utf-8").
 check("the cards' CSS works at any width, the table's keeps the table",
       "html table.users.vcards tr{" in SRC and "table.users:not(.vtable)" in SRC)
 store.create_user(4001, "ali", "علی")
+users = admin.Admin.users(Rec())
+at = [users.find(">%s<" % n) for n in sold()]
+check("the users page offers the plans in their order", -1 not in at and at == sorted(at), at)
 pg = Rec()
 pg.path = "/p/users"
 pg.headers = {}

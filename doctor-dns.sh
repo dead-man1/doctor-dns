@@ -39382,8 +39382,9 @@ exit 0
 #def vpn_plans():
 #    """The plans to tick for WireGuard, OpenVPN and L2TP: every one, the free
 #    trial last - a customer trying the service out may want its VPNs too."""
-#    return STORE.q("SELECT id, name, is_trial, owner_admin FROM plans"
-#                   " ORDER BY is_trial, active DESC, price")
+#    return STORE.q("SELECT p.id, p.name, p.is_trial, p.owner_admin FROM plans p"
+#                   " ORDER BY p.is_trial, p.active DESC, COALESCE(p.owner_admin, 0), "
+#                   + PLAN_ORDER)
 #
 #
 #def vpn_plan_label(plan):
@@ -40587,8 +40588,9 @@ exit 0
 #            " AND expires_at <= ?", (soon(7),)),
 #           ("expired", "دوره‌شان تمام شده", "status = 'expired'", ()),
 #           ("noplan", "هنوز پلن نخریده‌اند", "status = 'pending'", ())]
-#    for plan in STORE.q("SELECT id, name FROM plans WHERE is_trial = 0"
-#                        " AND COALESCE(owner_admin, 0) = ? ORDER BY id", (s["id"] if s else 0,)):
+#    for plan in STORE.q("SELECT p.id, p.name FROM plans p WHERE p.is_trial = 0"
+#                        " AND COALESCE(p.owner_admin, 0) = ? ORDER BY p.active DESC, "
+#                        + PLAN_ORDER, (s["id"] if s else 0,)):
 #        out.append(("plan:%d" % plan["id"], "مشتری‌های پلن «%s»" % plan["name"],
 #                    "plan_id = ? AND status IN ('active', 'over_quota')", (plan["id"],)))
 #    return out
@@ -44461,8 +44463,9 @@ exit 0
 #        """The users table, its first rows - or, for its script as the admin
 #        scrolls down, only the next ones."""
 #        s = seller()
-#        plans = STORE.q("SELECT id, name, active FROM plans WHERE COALESCE(owner_admin, 0) = ?"
-#                        " ORDER BY active DESC, template_id, price", (s["id"] if s else 0,))
+#        plans = STORE.q("SELECT p.id, p.name, p.active FROM plans p"
+#                        " WHERE COALESCE(p.owner_admin, 0) = ? ORDER BY p.active DESC, "
+#                        + PLAN_ORDER, (s["id"] if s else 0,))
 #        tpls = templates_for_me()
 #        default = STORE.one("SELECT id FROM templates WHERE is_default = 1")
 #        did = default["id"] if default else 0
@@ -44713,6 +44716,9 @@ exit 0
 #            if default is not None:
 #                out.insert(0, plan_presets(p, default["id"]))
 #        else:
+#            if sum(1 for r in rows if r["active"] and not r["is_trial"]) > 1:
+#                out.append("<p class='muted'>ترتیب نمایش: با ⬆ و ⬇ جلوی هر پلن جابه‌جایش کنید؛ مشتری در پنل خودش، صفحهٔ فروش و ربات "
+#                           "پلن‌ها را به همین ترتیب می‌بیند.</p>")
 #            out.append("<table>" + head % "مشتری")
 #            for r in rows:
 #                form = "p%d" % r["id"]
@@ -65626,6 +65632,7 @@ exit 0
 #"ترافیک ۳۰ روز": "Traffic, 30 days",
 #"تراکنش‌ها": "Transactions",
 #"ترتیب": "Order",
+#"ترتیب نمایش: با ⬆ و ⬇ جلوی هر پلن جابه‌جایش کنید؛ مشتری در پنل خودش، صفحهٔ فروش و ربات پلن‌ها را به همین ترتیب می‌بیند.": "Display order: move a plan with the ⬆ and ⬇ beside it; customers see the plans in this same order in their panel, on the sales page and in the bot.",
 #"ترتیب پلن‌ها ذخیره شد": "Plan order saved",
 #"ترراریا": "Terraria",
 #"ترنسپورت": "Transport",
